@@ -35,6 +35,10 @@ export async function openStore(target){
   'CREATE TABLE IF NOT EXISTS requests(customer TEXT,request TEXT,PRIMARY KEY(customer,request))',
   `CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,pub TEXT UNIQUE NOT NULL,created ${big} NOT NULL,seen ${big} NOT NULL,salt TEXT,hash TEXT,merged_into TEXT)`,
   `CREATE TABLE IF NOT EXISTS admin_log(id ${serial},at ${big} NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL DEFAULT '',detail TEXT NOT NULL DEFAULT '')`,
+  `CREATE TABLE IF NOT EXISTS meal_events(id TEXT PRIMARY KEY,owner TEXT NOT NULL,title TEXT NOT NULL,venue TEXT NOT NULL DEFAULT '',meal TEXT NOT NULL,day TEXT NOT NULL,live_only INTEGER NOT NULL DEFAULT 1,staff_key TEXT UNIQUE NOT NULL,created ${big} NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS meal_coupons(code TEXT PRIMARY KEY,event TEXT NOT NULL REFERENCES meal_events(id),name TEXT NOT NULL,claimed_by TEXT,claimed_at ${big},used_at ${big},used_by TEXT,void INTEGER NOT NULL DEFAULT 0,created ${big} NOT NULL)`,
+  'CREATE TABLE IF NOT EXISTS meal_staff(event TEXT NOT NULL REFERENCES meal_events(id),user_id TEXT NOT NULL,PRIMARY KEY(event,user_id))',
+  'CREATE INDEX IF NOT EXISTS coupons_by_event ON meal_coupons(event)','CREATE INDEX IF NOT EXISTS coupons_by_holder ON meal_coupons(claimed_by)','CREATE INDEX IF NOT EXISTS events_by_owner ON meal_events(owner)',
   `CREATE TABLE IF NOT EXISTS recover_attempts(who TEXT NOT NULL,at ${big} NOT NULL)`,'CREATE INDEX IF NOT EXISTS attempts_by_who ON recover_attempts(who)'
  ])await store.exec(sql);
  // Columns added after the first release.

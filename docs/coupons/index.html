@@ -1,0 +1,110 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f6f6f7"><title>CardYeung · Meal coupons</title>
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml"><script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--ink:#131313;--mute:#7c7c85;--bg:#f6f6f7;--line:#e7e7ea;--green:#2f6b5a;--mint:#cfe5df;--peach:#fbe2bd;--red:#b3261e;--redbg:#f8dedc}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.45 "Kantumruy Pro",Urbanist,system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+button,input,select,textarea{font:inherit;color:inherit}main{max-width:560px;margin:auto;padding:16px 16px 60px}
+header{display:flex;align-items:center;justify-content:space-between;margin:4px 0 14px}h1{font-size:24px;letter-spacing:-.5px;margin:0;font-weight:700}
+.lang{height:34px;border-radius:17px;border:1.5px solid var(--line);background:#fff;padding:0 14px;font-weight:700;cursor:pointer}
+.tabs{display:flex;gap:8px;margin-bottom:16px}.tab{flex:1;height:42px;border-radius:21px;border:1.5px solid var(--line);background:#fff;font-weight:700;cursor:pointer}.tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.card{background:#fff;border-radius:26px;padding:18px;margin-bottom:14px}.card h2{font-size:17px;margin:0 0 4px}.sub{color:var(--mute);font-size:13px;margin:0 0 10px}
+.coupon{position:relative;overflow:hidden}.coupon .meal{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--green)}.coupon h2{font-size:20px;margin:2px 0}
+.qr{display:grid;place-items:center;margin:14px auto 6px;width:min(100%,260px);aspect-ratio:1;background:#fff;border:1.5px solid var(--line);border-radius:20px;padding:10px}.qr svg{width:100%;height:100%}
+.code{text-align:center;font:700 18px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em}.hint{text-align:center;color:var(--mute);font-size:12px;margin-top:6px}
+.chip{display:inline-block;border-radius:12px;padding:2px 10px;font-size:12px;font-weight:700;background:var(--mint);color:var(--green)}.chip.used,.chip.expired{background:#ececef;color:var(--mute)}.chip.void{background:var(--redbg);color:var(--red)}.chip.claimed{background:var(--peach);color:#8a5a00}
+.btn{height:46px;border-radius:23px;border:0;background:var(--ink);color:#fff;padding:0 22px;font-weight:700;cursor:pointer}.btn.wide{width:100%}.btn.line{background:#fff;color:var(--ink);border:1.5px solid var(--line)}.sm{height:32px;border-radius:16px;border:1.5px solid var(--line);background:#fff;padding:0 12px;font-weight:700;font-size:13px;cursor:pointer}.sm.red{color:var(--red);border-color:#f0c9c6}
+input,select,textarea{width:100%;height:46px;border-radius:16px;border:1.5px solid var(--line);padding:0 14px;background:#fff;margin-bottom:10px}textarea{height:130px;padding:12px 14px;resize:vertical}label.check{display:flex;gap:10px;align-items:flex-start;margin-bottom:12px;font-size:14px}label.check input{width:20px;height:20px;margin:2px 0 0}
+.result{border-radius:26px;padding:22px;text-align:center;margin-bottom:14px}.result.ok{background:var(--mint)}.result.bad{background:var(--redbg);color:var(--red)}.result b{display:block;font-size:26px;margin:4px 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.stats div{background:var(--bg);border-radius:16px;padding:10px;text-align:center}.stats b{display:block;font-size:22px}.stats span{font-size:12px;color:var(--mute)}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row .who{min-width:0}.row .who b{display:block;overflow:hidden;text-overflow:ellipsis}.row small{color:var(--mute);font-family:ui-monospace,Menlo,monospace}.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.empty{text-align:center;color:var(--mute);padding:26px 10px}.err{color:var(--red);min-height:20px;font-size:14px;margin-bottom:6px}.pick{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px}.pick button{white-space:nowrap}
+#cam{position:fixed;inset:0;background:#000;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px}#cam.on{display:flex}#cam video{width:100%;max-height:70vh;object-fit:cover}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:20px;padding:10px 18px;opacity:0;pointer-events:none;transition:.2s;z-index:10}#toast.on{opacity:1}
+</style></head><body><main id="app"></main><div id="cam"><video playsinline muted></video><button class="btn line" id="camx"></button></div><div id="toast" role="status"></div>
+<script type="module">
+import {qrSvg} from '../wallet/qr.js';
+const T={
+ en:{title:'Meal coupons',my:'My coupons',scan:'Scan',org:'Organize',Breakfast:'Breakfast',Lunch:'Lunch',Dinner:'Dinner',valid:'Valid',used:'Used',expired:'Expired',void:'Cancelled',noCoupons:'No coupons yet. Open the link your organizer sent you to add one.',
+  showQr:'Show this QR code to the staff. It refreshes every 30 seconds, so a screenshot will not work.',signin:'Open this page from the CardYeung bot in Telegram, or sign in on the wallet page first.',openWallet:'Open wallet',
+  scanQr:'Scan guest QR code',orType:'Or type the coupon code',redeem:'Redeem',noEvents:'You are not set up to check coupons yet. Open the staff link from the organizer, or create your own event under Organize.',event:'Event',
+  redeemed:'Coupon accepted',scanHint:'Point the camera at the guest\'s coupon QR code',noCamera:'This device cannot scan here. Type the coupon code instead.',close:'Close',
+  newEvent:'New event',eTitle:'Event or organization name',eVenue:'Venue (optional)',eDate:'Date',liveOnly:'Require the live QR code (recommended). Typed codes are rejected, so screenshots and photocopies cannot be used.',create:'Create event',
+  mine:'Your events',issued:'Issued',claimed:'Claimed',usedN:'Used',staffLink:'Staff link',staffHelp:'Anyone who opens this link can check coupons for this event.',copy:'Copy',send:'Send',
+  names:'Guest names',namesHelp:'One name per line, up to 500 at a time. Each guest gets their own coupon link.',issue:'Create coupons',export:'Download CSV',copyAll:'Copy all links',
+  voidIt:'Cancel',restore:'Restore',reset:'Reset',confirmVoid:'Cancel this coupon?',confirmReset:'Let this coupon be claimed again by another phone?',copied:'Copied',claimedOk:'Coupon added to your wallet',staffOk:'You can now check coupons for',unclaimed:'Not claimed yet',shareText:'Your meal coupon',
+  onlyOwner:'Only events you created appear here.'},
+ km:{title:'គូប៉ុងអាហារ',my:'គូប៉ុងរបស់ខ្ញុំ',scan:'ស្កេន',org:'រៀបចំ',Breakfast:'អាហារពេលព្រឹក',Lunch:'អាហារថ្ងៃត្រង់',Dinner:'អាហារពេលល្ងាច',valid:'អាចប្រើបាន',used:'បានប្រើរួច',expired:'ហួសកាលកំណត់',void:'បានលុបចោល',
+  noCoupons:'មិនទាន់មានគូប៉ុងទេ។ សូមបើកតំណដែលអ្នករៀបចំបានផ្ញើឱ្យ។',showQr:'បង្ហាញកូដ QR នេះដល់បុគ្គលិក។ វាប្តូរគ្រប់ ៣០ វិនាទី ដូច្នេះការថតអេក្រង់មិនអាចប្រើបានទេ។',scanQr:'ស្កេនកូដ QR របស់ភ្ញៀវ',redeem:'ប្រើគូប៉ុង',redeemed:'គូប៉ុងត្រឹមត្រូវ',newEvent:'ព្រឹត្តិការណ៍ថ្មី',eDate:'កាលបរិច្ឆេទ',create:'បង្កើត',issue:'បង្កើតគូប៉ុង',copied:'បានចម្លង',close:'បិទ'}};
+const params=new URLSearchParams(location.search),tg=window.Telegram?.WebApp,inTg=!!tg?.initData;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const session=inTg?null:store.get('cardyeung-session');let lang=store.get('cardyeung-lang')||(tg?.initDataUnsafe?.user?.language_code==='km'?'km':'en');
+const t=k=>(T[lang]&&T[lang][k])||T.en[k]||k,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),$=document.getElementById('app');
+const S={tab:'my',events:{owned:[],staffed:[]},mine:[],sel:null,detail:null,bot:null,result:null,err:''};
+const emoji={Breakfast:'🍳',Lunch:'🍱',Dinner:'🍽'};
+const fmtDay=d=>new Date(d+'T00:00:00Z').toLocaleDateString(lang==='km'?'km-KH':'en-GB',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'});
+const todayKh=()=>new Date(Date.now()+7*36e5).toISOString().slice(0,10);
+async function api(path,data){const r=await fetch('/api/coupons/'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:inTg?'tma '+tg.initData:'Bearer '+session},body:data?JSON.stringify(data):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(d.error||'Please try again.'),{status:r.status});return d}
+const toast=m=>{const e=document.getElementById('toast');e.textContent=m;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)};
+const link=code=>S.bot?'https://t.me/'+S.bot+'?start=c_'+code:code,staffLink=k=>S.bot?'https://t.me/'+S.bot+'?start=s_'+k:k;
+const share=(url,text)=>{const u='https://t.me/share/url?url='+encodeURIComponent(url)+'&text='+encodeURIComponent(text);tg?.openTelegramLink?tg.openTelegramLink(u):window.open(u,'_blank')};
+async function copy(text){try{await navigator.clipboard.writeText(text)}catch{const a=document.createElement('textarea');a.value=text;document.body.append(a);a.select();document.execCommand('copy');a.remove()}toast(t('copied'))}
+const chip=s=>'<span class="chip '+s+'">'+esc(t(s))+'</span>';
+
+function frame(inner){const tabs=[['my','my'],['scan','scan'],['org','org']];
+ $.innerHTML='<header><h1>'+esc(t('title'))+'</h1><button class="lang" data-a="lang">'+(lang==='km'?'EN':'ខ្មែរ')+'</button></header><div class="tabs">'+tabs.map(([k,l])=>'<button class="tab'+(S.tab===k?' on':'')+'" data-a="tab" data-v="'+k+'">'+esc(t(l))+'</button>').join('')+'</div>'+inner}
+function viewMy(){frame(S.mine.length?S.mine.map(c=>'<div class="card coupon"><div class="meal">'+emoji[c.meal]+' '+esc(t(c.meal))+' · '+chip(c.status)+'</div><h2>'+esc(c.title)+'</h2><p class="sub">'+esc(fmtDay(c.day))+(c.venue?' · '+esc(c.venue):'')+'<br>'+esc(c.name)+'</p>'+(c.status==='valid'?'<div class="qr" data-qr="'+esc(c.code)+'"></div><div class="code">'+esc(c.code)+'</div><div class="hint">'+esc(t('showQr'))+'</div>':'')+'</div>').join(''):'<div class="card empty">'+esc(t('noCoupons'))+'</div>');refreshQr()}
+let qrTimer;async function refreshQr(){clearInterval(qrTimer);const paint=async()=>{for(const el of document.querySelectorAll('[data-qr]')){try{const {token}=await api('token?code='+el.dataset.qr);el.innerHTML=qrSvg(token,{margin:0})}catch(e){if(e.status===409)load()}}};await paint();if(document.querySelector('[data-qr]'))qrTimer=setInterval(()=>{if(S.tab==='my'&&!document.hidden)paint()},20000)}
+const stations=()=>[...S.events.owned.map(e=>({id:e.id,title:e.title,meal:e.meal,day:e.day})),...S.events.staffed];
+function viewScan(){const ev=stations();
+ frame(!ev.length?'<div class="card empty">'+esc(t('noEvents'))+'</div>':'<p class="sub">'+ev.map(e=>esc(e.title)+' · '+esc(t(e.meal))+' · '+esc(e.day.slice(5))).join(' | ')+'</p>'+
+  (S.result?'<div class="result '+(S.result.ok?'ok':'bad')+'">'+(S.result.ok?'✅ '+esc(t('redeemed'))+'<b>'+esc(S.result.name)+'</b>'+esc(S.result.title)+' · '+esc(t(S.result.meal))+' · '+esc(S.result.at):'⛔<b>'+esc(S.result.error)+'</b>')+'</div>':'')+
+  '<button class="btn wide" data-a="scan">📷 '+esc(t('scanQr'))+'</button><div class="card" style="margin-top:14px"><p class="sub">'+esc(t('orType'))+'</p><form data-f="manual"><input name="code" placeholder="ABCDE12345" autocapitalize="characters" autocomplete="off" required><button class="btn wide">'+esc(t('redeem'))+'</button></form></div>')}
+async function submit(body){if(submit.busy)return;submit.busy=true;try{S.result={ok:true,...await api('redeem',body)};navigator.vibrate?.(80)}catch(e){S.result={ok:false,error:e.message};navigator.vibrate?.([60,60,60])}submit.busy=false;if(S.tab==='scan')viewScan()}
+function startScan(){const hint=t('scanHint');
+ if(tg?.showScanQrPopup&&tg.isVersionAtLeast?.('6.4')){tg.showScanQrPopup({text:hint},d=>{submit({token:String(d).trim()});return true});return}
+ if(!('BarcodeDetector' in window)||!navigator.mediaDevices?.getUserMedia){S.result={ok:false,error:t('noCamera')};return viewScan()}
+ const cam=document.getElementById('cam'),video=cam.querySelector('video'),x=document.getElementById('camx');x.textContent=t('close');cam.classList.add('on');let stream,live=true;
+ const stop=()=>{live=false;stream?.getTracks().forEach(k=>k.stop());cam.classList.remove('on')};x.onclick=stop;
+ navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(async s=>{stream=s;video.srcObject=s;await video.play();const det=new BarcodeDetector({formats:['qr_code']});
+  while(live){try{const found=await det.detect(video);if(found[0]){stop();submit({token:found[0].rawValue.trim()});return}}catch{}await new Promise(r=>setTimeout(r,250))}}).catch(()=>{stop();S.result={ok:false,error:t('noCamera')};viewScan()})}
+
+function viewOrg(){const d=S.detail;
+ frame('<div class="card"><h2>'+esc(t('newEvent'))+'</h2><form data-f="event"><input name="title" placeholder="'+esc(t('eTitle'))+'" maxlength="80" required><input name="venue" placeholder="'+esc(t('eVenue'))+'" maxlength="80"><select name="meal"><option value="Breakfast">'+esc(t('Breakfast'))+'</option><option value="Lunch" selected>'+esc(t('Lunch'))+'</option><option value="Dinner">'+esc(t('Dinner'))+'</option></select><input type="date" name="day" value="'+todayKh()+'" required><label class="check"><input type="checkbox" name="liveOnly" checked><span>'+esc(t('liveOnly'))+'</span></label><div class="err">'+esc(S.err)+'</div><button class="btn wide">'+esc(t('create'))+'</button></form></div>'+
+ (S.events.owned.length?'<div class="pick">'+S.events.owned.map(e=>'<button class="sm" style="'+(e.id===S.sel?'background:var(--ink);color:#fff':'')+'" data-a="open" data-v="'+esc(e.id)+'">'+esc(e.title)+' · '+esc(e.day.slice(5))+'</button>').join('')+'</div>':'')+(d?detailHtml(d):''))}
+function detailHtml(d){const s=d.stats,sl=staffLink(d.staffKey);
+ return '<div class="card"><h2>'+esc(emoji[d.meal]+' '+d.title)+'</h2><p class="sub">'+esc(t(d.meal))+' · '+esc(fmtDay(d.day))+(d.venue?' · '+esc(d.venue):'')+'</p><div class="stats"><div><b>'+s.issued+'</b><span>'+esc(t('issued'))+'</span></div><div><b>'+s.claimed+'</b><span>'+esc(t('claimed'))+'</span></div><div><b>'+s.used+'</b><span>'+esc(t('usedN'))+'</span></div></div>'+
+ '<p class="sub"><b>'+esc(t('staffLink'))+'</b> — '+esc(t('staffHelp'))+'</p><div class="acts" style="justify-content:flex-start"><button class="sm" data-a="copy" data-v="'+esc(sl)+'">'+esc(t('copy'))+'</button><button class="sm" data-a="share" data-v="'+esc(sl)+'" data-t="'+esc(d.title)+'">'+esc(t('send'))+'</button></div></div>'+
+ '<div class="card"><h2>'+esc(t('names'))+'</h2><p class="sub">'+esc(t('namesHelp'))+'</p><form data-f="issue"><textarea name="names" required></textarea><div class="err">'+esc(S.err)+'</div><button class="btn wide">'+esc(t('issue'))+'</button></form></div>'+
+ (d.coupons.length?'<div class="card"><div class="acts" style="justify-content:flex-start;margin-bottom:6px"><button class="sm" data-a="csv">'+esc(t('export'))+'</button><button class="sm" data-a="copyall">'+esc(t('copyAll'))+'</button></div>'+d.coupons.map(c=>'<div class="row"><div class="who"><b>'+esc(c.name)+'</b><small>'+esc(c.code)+'</small> '+(c.status==='valid'&&!c.claimed?'<span class="chip claimed">'+esc(t('unclaimed'))+'</span>':chip(c.status))+'</div><div class="acts">'+
+  (c.status==='valid'&&!c.claimed?'<button class="sm" data-a="share" data-v="'+esc(link(c.code))+'" data-t="'+esc(t('shareText')+' · '+c.name)+'">'+esc(t('send'))+'</button>':'')+
+  (c.status==='void'?'<button class="sm" data-a="manage" data-v="restore" data-c="'+esc(c.code)+'">'+esc(t('restore'))+'</button>':c.status==='used'?'':'<button class="sm red" data-a="manage" data-v="void" data-c="'+esc(c.code)+'" data-ask="'+esc(t('confirmVoid'))+'">'+esc(t('voidIt'))+'</button>')+
+  (c.claimed&&c.status!=='used'?'<button class="sm" data-a="manage" data-v="unclaim" data-c="'+esc(c.code)+'" data-ask="'+esc(t('confirmReset'))+'">'+esc(t('reset'))+'</button>':'')+'</div></div>').join('')+'</div>':'')}
+const render=()=>S.tab==='my'?viewMy():S.tab==='scan'?viewScan():viewOrg();
+async function open(id){S.sel=id;S.detail=await api('event?id='+id);render()}
+async function load(){try{[S.events,S.mine]=await Promise.all([api('events'),api('mine')]);if(S.sel)S.detail=await api('event?id='+S.sel).catch(()=>null);render()}catch(e){fail(e)}}
+function fail(e){$.innerHTML='<div class="card empty">'+esc(e.status===503?e.message:t('signin'))+'<br><br><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="../wallet/">'+esc(t('openWallet'))+'</a></div>'}
+const rows=()=>S.detail.coupons.map(c=>[c.name,c.code,link(c.code)]);
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,v=b.dataset.v;
+ try{if(a==='lang'){lang=lang==='km'?'en':'km';store.set('cardyeung-lang',lang);document.documentElement.lang=lang;render()}
+ else if(a==='tab'){S.tab=v;S.err='';if(v!=='my')clearInterval(qrTimer);render()}
+ else if(a==='scan')startScan();
+ else if(a==='open')await open(v);
+ else if(a==='copy')copy(v);else if(a==='share')share(v,b.dataset.t||t('shareText'));
+ else if(a==='copyall')copy(rows().map(r=>r[0]+'\t'+r[2]).join('\n'));
+ else if(a==='csv'){const q=s=>'"'+String(s).replace(/"/g,'""')+'"',blob=new Blob(['﻿'+[['name','code','link'],...rows()].map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}),el=document.createElement('a');el.href=URL.createObjectURL(blob);el.download='coupons-'+S.detail.day+'.csv';el.click()}
+ else if(a==='manage'){if(b.dataset.ask&&!confirm(b.dataset.ask))return;await api('manage',{id:S.sel,code:b.dataset.c,action:v});await open(S.sel);S.events=await api('events')}}
+ catch(err){toast(err.message)}});
+document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target.dataset.f;if(!f)return;const fd=new FormData(e.target);S.err='';
+ try{if(f==='manual'){await submit({code:String(fd.get('code')).trim()})}
+ else if(f==='event'){const r=await api('events',{title:fd.get('title'),venue:fd.get('venue'),meal:fd.get('meal'),day:fd.get('day'),liveOnly:fd.has('liveOnly')});S.events=await api('events');await open(r.id)}
+ else if(f==='issue'){const names=String(fd.get('names')).split('\n').map(s=>s.trim()).filter(Boolean);await api('issue',{id:S.sel,names});S.events=await api('events');await open(S.sel)}}
+ catch(err){S.err=err.message;render()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.tab==='my')refreshQr()});
+(async()=>{tg?.ready?.();tg?.expand?.();document.documentElement.lang=lang;
+ if(!inTg&&!session)return fail({});
+ try{S.bot=(await (await fetch('/api/config')).json()).bot}catch{}
+ const start=tg?.initDataUnsafe?.start_param||'',claimCode=params.get('claim')||(/^c_/i.test(start)?start.slice(2):''),staffKey=params.get('staff')||(/^s_/i.test(start)?start.slice(2):'');
+ try{if(claimCode){await api('claim',{code:claimCode});toast(t('claimedOk'))}
+  if(staffKey){const r=await api('staff',{key:staffKey});S.tab='scan';toast(t('staffOk')+' '+r.title)}}catch(e){toast(e.message)}
+ history.replaceState(null,'',location.pathname);await load()})();
+</script></body></html>

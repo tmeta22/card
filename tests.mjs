@@ -4,6 +4,7 @@ import {createHmac} from 'node:crypto';
 import {qrMatrix} from './docs/wallet/qr.js';
 import {database,change,wallet,telegramUser,preview,lookup,touch,account,issueRecovery,recover,adminStats,notice,issueSession,sessionUser,widgetUser} from './server.mjs';
 import {createHash} from 'node:crypto';
+import {createEvent,issue,claim,mine,tokenFor,joinStaff,redeem,manage,eventDetail,myEvents,couponToken,verifyToken,day} from './coupons.mjs';
 import {adminAction,searchUsers,userDetail,searchShops,auditLog,isAdmin,isBanned} from './admin.mjs';
 const target=process.env.TEST_DATABASE_URL||':memory:';
 async function fresh(){const db=await database(target);if(target!==':memory:')for(const t of ['recover_attempts','requests','languages','events','cards','shops','users'])await db.exec('DELETE FROM '+t);return db}
@@ -87,4 +88,24 @@ test('Admins can search, suspend, edit and delete, and every action is logged',a
  await db.run('INSERT INTO languages(customer,lang,muted) VALUES(?,?,1)','10','km');const out=await adminAction(db,{op:'broadcast',text:'news'},{send:async()=>{}});assert.equal(out.queued,2);
  await adminAction(db,{op:'deleteUser',id:'10'});assert.equal((await searchShops(db,'')).length,0);assert.equal((await wallet(db,'11')).cards.length,0);await assert.rejects(userDetail(db,'10'),/not found/);
  await assert.rejects(adminAction(db,{op:'nope'}),/Unknown/);assert.ok((await auditLog(db)).some(r=>r.action==='deleteUser'&&r.target==='10'));await db.close();delete process.env.ADMIN_IDS;
+});
+
+test('Meal coupons: issue, claim, live QR, one redemption, right day, right staff',async()=>{
+ process.env.SESSION_SECRET='test-secret';const db=await fresh(),now=Date.UTC(2026,11,2,5,0),today=day(now);assert.equal(today,'2026-12-02');
+ const {id}=await createEvent(db,'org',{title:'Ministry lunch',venue:'Novotel',meal:'Lunch',day:today});
+ const [a,b]=await issue(db,'org',id,['Sokha','  Dara   Chan ']);assert.equal(b.name,'Dara Chan');await assert.rejects(issue(db,'stranger',id,['x']),/not found/);
+ await assert.rejects(redeem(db,'org',{code:a.code},now),/Scan the live QR/);
+ const view=await claim(db,'guest1',a.code.toLowerCase(),now);assert.equal(view.status,'valid');await assert.rejects(claim(db,'guest2',a.code),/already claimed/);await claim(db,'guest1',a.code);
+ assert.equal((await mine(db,'guest1',now)).length,1);assert.equal((await mine(db,'guest2')).length,0);await assert.rejects(tokenFor(db,'guest2',a.code,now),/not found/);
+ const {token}=await tokenFor(db,'guest1',a.code,now);assert.equal(verifyToken(token,now),a.code);assert.equal(verifyToken(token,now+2*60000),null);assert.equal(verifyToken(token.slice(0,-1)+'x',now),null);
+ await assert.rejects(redeem(db,'waiter',{token},now),/not found/);const key=(await myEvents(db,'org')).owned[0].staffKey;assert.equal((await joinStaff(db,'waiter',key)).id,id);
+ await assert.rejects(redeem(db,'waiter',{token},now+3*864e5),/expired/);
+ await assert.rejects(redeem(db,'waiter',{token:couponToken(a.code,now+3*864e5)},now+3*864e5),/not today/);
+ const ok=await redeem(db,'waiter',{token},now);assert.deepEqual([ok.ok,ok.name,ok.at,ok.customer],[true,'Sokha','12:00','guest1']);
+ await assert.rejects(redeem(db,'waiter',{token:couponToken(a.code,now)},now),/Already used today at 12:00 \(Sokha\)/);
+ const detail=await eventDetail(db,'org',id);assert.deepEqual([detail.stats.issued,detail.stats.claimed,detail.stats.used],[2,1,1]);
+ await manage(db,'org',id,b.code,'void');await assert.rejects(claim(db,'guest3',b.code),/not found/);await manage(db,'org',id,b.code,'restore');await claim(db,'guest3',b.code);
+ await manage(db,'org',id,b.code,'unclaim');await claim(db,'guest4',b.code);await assert.rejects(manage(db,'org',id,a.code,'unclaim'),/already used/);
+ const loose=(await createEvent(db,'org',{title:'Open',meal:'Dinner',day:today,liveOnly:false})).id,[c]=await issue(db,'org',loose,['Walk-in']);assert.equal((await redeem(db,'org',{code:c.code},now)).name,'Walk-in');
+ await assert.rejects(createEvent(db,'org',{title:'x',meal:'Snack',day:today}),/breakfast/);await assert.rejects(createEvent(db,'org',{title:'x',meal:'Lunch',day:'2026-13-45'}),/valid date/);await db.close();
 });

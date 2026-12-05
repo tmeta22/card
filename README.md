@@ -65,3 +65,7 @@ Khmer is the default language. The landing page and mini app share a remembered 
 ## Admin back office
 
 Open `/admin/` with `ADMIN_PASSWORD`, or send `/admin` to the bot from a Telegram account listed in `ADMIN_IDS` (comma-separated user IDs) and it signs you in automatically. Tabs: **Overview** (usage charts), **Users** (search by Telegram ID, suspend or reinstate, delete, clear recovery code, message, edit or delete their cards, set stamps), **Shops** (edit or delete programs), **Broadcast** (message everyone or only shop owners, skipping muted and suspended users) and an **Audit log** of every admin action. Admins cannot be suspended or deleted.
+
+## Meal coupons (replace paper lunch and breakfast coupons)
+
+Open `/coupons/` (or the bot's coupon links). An **organizer** (a ministry, hotel or event team) creates an event (name, meal, date) and pastes the guest list. Each guest gets their own link (`t.me/<bot>?start=c_CODE`) to claim a coupon into Telegram. At the door, **staff** (anyone who opens the event's staff link) scan the guest's QR code. The QR changes every 30 seconds, is signed on the server, and is accepted once, only on the event day (Cambodia time, UTC+7), so screenshots, photocopies and forwarded images are useless. Organizers see issued, claimed and used counts, can cancel a coupon, reset a claim for a new phone, and export the list as CSV. Untick "require live QR" for an event to also accept typed codes. Needs `SESSION_SECRET` (or `BOT_TOKEN`) set so QR signatures can be verified.

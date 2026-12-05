@@ -1,6 +1,7 @@
 import {createServer} from 'node:http';
 import {createHmac,createHash,timingSafeEqual,randomBytes,scryptSync} from 'node:crypto';
 import {openStore} from './store.mjs';
+import {couponApi} from './coupons.mjs';
 import {isAdmin,isBanned,adminAction,searchUsers,userDetail,searchShops,auditLog,adminIds} from './admin.mjs';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -190,11 +191,12 @@ export function app(db){return createServer(async(req,res)=>{
  if(command==='/mute'||command==='/unmute')await db.run('INSERT INTO languages(customer,lang,muted) VALUES(?,?,?) ON CONFLICT(customer) DO UPDATE SET muted=excluded.muted',user,'km',command==='/mute'?1:0);
  if(command==='/english'||command==='/khmer')await db.run('INSERT INTO languages(customer,lang) VALUES(?,?) ON CONFLICT(customer) DO UPDATE SET lang=excluded.lang',user,command==='/english'?'en':'km');
  const joinCode=command==='/start'&&/^[A-F0-9]{14}$/i.test((msg.text||'').split(' ')[1]||'')?(msg.text.split(' ')[1]).toUpperCase():'';
+ const cpn=command==='/start'&&/^[cs]_[A-Z0-9]{8,16}$/i.test((msg.text||'').split(' ')[1]||'')?(msg.text.split(' ')[1]).toUpperCase():'';
  const khmer=(await db.get('SELECT lang FROM languages WHERE customer=?',user))?.lang!=='en';
  const cards=(await wallet(db,user)).cards, digits=v=>khmer?String(v).replace(/\d/g,d=>'០១២៣៤៥៦៧៨៩'[d]):String(v);
  const summary=cards.slice(0,25).map(c=>c.name+' · '+(c.manual?c.number:digits(c.stamps)+'/'+digits(c.target)+(khmer?' ត្រា':' stamps'))).join('\n');
  const welcome=khmer?'សូមស្វាគមន៍មកកាន់ CardYeung។ បើកកាបូបកាត ដើម្បីចូលរួមកម្មវិធីរបស់ហាង ឬបង្កើតកម្មវិធីសន្សំត្រាផ្ទាល់ខ្លួន។':'Welcome to CardYeung. Open your wallet to join a shop or create a loyalty program.';
- await telegram('sendMessage',{chat_id:msg.chat.id,text:(command==='/mute'?(khmer?'🔕 បានបិទការជូនដំណឹង។ /unmute ដើម្បីបើកវិញ។':'🔕 Notifications off. /unmute to turn them back on.')+'\n\n':command==='/unmute'?(khmer?'🔔 បានបើកការជូនដំណឹង។':'🔔 Notifications on.')+'\n\n':'')+(summary||welcome)+'\n\n/khmer · /english · /mute',reply_markup:{inline_keyboard:[[{text:khmer?'កាបូបកាតរបស់ខ្ញុំ':'My wallet',web_app:{url:new URL('wallet/'+(joinCode?'?join='+joinCode:''),process.env.APP_URL).href}}]]}})}
+ await telegram('sendMessage',{chat_id:msg.chat.id,text:(command==='/mute'?(khmer?'🔕 បានបិទការជូនដំណឹង។ /unmute ដើម្បីបើកវិញ។':'🔕 Notifications off. /unmute to turn them back on.')+'\n\n':command==='/unmute'?(khmer?'🔔 បានបើកការជូនដំណឹង។':'🔔 Notifications on.')+'\n\n':'')+(cpn?(khmer?'គូប៉ុងអាហាររបស់អ្នករួចរាល់ហើយ។ ចុចប៊ូតុងខាងក្រោមដើម្បីបើក។':'Your meal coupon is ready. Tap the button below to open it.'):summary||welcome)+'\n\n/khmer · /english · /mute',reply_markup:{inline_keyboard:[[{text:cpn?(khmer?'បើកគូប៉ុង':'Open coupon'):khmer?'កាបូបកាតរបស់ខ្ញុំ':'My wallet',web_app:{url:new URL(cpn?'coupons/?'+(cpn[0]==='C'?'claim=':'staff=')+cpn.slice(2):'wallet/'+(joinCode?'?join='+joinCode:''),process.env.APP_URL).href}}]]}})}
  return json({ok:true});
  }
  if(path==='/admin'){res.writeHead(301,{Location:'/admin/'});return res.end()}
@@ -214,6 +216,7 @@ export function app(db){return createServer(async(req,res)=>{
  if(path.startsWith('/api/')){
  const query=new URL(req.url,'http://localhost').searchParams;const user=authenticate(req);await touch(db,user);if(await isBanned(db,user))reject('This account has been suspended.',403);
  if(path==='/api/live'&&req.method==='GET')return subscribe(user,req,res);
+ if(path.startsWith('/api/coupons/'))return json(await couponApi(db,user,path.slice(13),req.method,req.method==='POST'?await body(req):{},query));
  if(path==='/api/wallet'&&req.method==='GET')return json({...await wallet(db,user),account:await account(db,user),bot:/^\w{4,64}$/.test(process.env.BOT_USERNAME||'')?process.env.BOT_USERNAME:null});
  if(path==='/api/preview'&&req.method==='GET')return json(await preview(db,query.get('code')));
  if(path==='/api/lookup'&&req.method==='GET')return json(await lookup(db,user,query.get('shop'),query.get('member')));if(req.method!=='POST')reject('Method not allowed.',405);

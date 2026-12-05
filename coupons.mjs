@@ -1,0 +1,114 @@
+// Digital meal coupons: an organizer (ministry, hotel, event) issues one coupon per guest, guests claim it in
+// Telegram, and staff scan a live QR code that changes every 30 seconds. A coupon can be redeemed once, only on its day.
+import {randomBytes,createHmac,timingSafeEqual} from 'node:crypto';
+
+const reject=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
+const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I; 256 is a multiple of 32, so each draw is unbiased
+const random=n=>Array.from(randomBytes(n),b=>ALPHABET[b%32]).join('');
+const meals=['Breakfast','Lunch','Dinner'];
+const WINDOW=30000;
+export const day=(now=Date.now())=>new Date(now+7*36e5).toISOString().slice(0,10); // calendar day in Cambodia (UTC+7)
+const clock=(t)=>new Date(t+7*36e5).toISOString().slice(11,16);
+const cleanCode=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const text=(v,key,max=80,optional=false)=>{const s=typeof v==='string'?v.trim():'';if(!s&&optional)return '';if(!s||s.length>max)reject('Invalid '+key+'.');return s};
+
+const key=()=>{const k=process.env.SESSION_SECRET||process.env.BOT_TOKEN;if(!k)reject('Coupons are not configured on this server.',503);return k};
+const sign=(code,w)=>createHmac('sha256',key()).update('coupon:'+code+':'+w).digest('base64url').slice(0,10);
+export function couponToken(code,now=Date.now()){const w=Math.floor(now/WINDOW);return code+'.'+w.toString(36)+'.'+sign(code,w)}
+// Returns the coupon code for a fresh, genuine token, or null. Accepts the last ~90 seconds to allow for slow phones.
+export function verifyToken(token,now=Date.now()){
+ const [code,w36,sig]=String(token||'').split('.');if(!code||!w36||!sig||!/^[A-Z0-9]{4,16}$/.test(code))return null;
+ const w=parseInt(w36,36),cur=Math.floor(now/WINDOW);if(!Number.isInteger(w)||w>cur+1||w<cur-3)return null;
+ const want=sign(code,w);return want.length===sig.length&&timingSafeEqual(Buffer.from(want),Buffer.from(sig))?code:null;
+}
+
+const status=(c,today)=>c.void?'void':c.used_at?'used':c.day<today?'expired':'valid';
+const view=(c,today)=>({code:c.code,name:c.name,event:c.event,title:c.title,venue:c.venue,meal:c.meal,day:c.day,liveOnly:!!c.live_only,status:status(c,today),usedAt:c.used_at||null,claimed:!!c.claimed_by});
+
+export async function createEvent(db,owner,b){
+ const day_=text(b.day,'date',10);if(!/^\d{4}-\d{2}-\d{2}$/.test(day_)||Number.isNaN(Date.parse(day_+'T00:00:00Z')))reject('Choose a valid date.');
+ if(!meals.includes(b.meal))reject('Choose breakfast, lunch or dinner.');
+ if((await db.get('SELECT COUNT(*) AS n FROM meal_events WHERE owner=?',owner)).n>=100)reject('Event limit reached.');
+ const row={id:random(8),title:text(b.title,'title'),venue:text(b.venue,'venue',80,true),staff:random(12)};
+ await db.run('INSERT INTO meal_events(id,owner,title,venue,meal,day,live_only,staff_key,created) VALUES(?,?,?,?,?,?,?,?,?)',row.id,owner,row.title,row.venue,b.meal,day_,b.liveOnly===false?0:1,row.staff,Date.now());
+ return {id:row.id};
+}
+async function ownEvent(db,owner,id){const e=await db.get('SELECT * FROM meal_events WHERE id=? AND owner=?',cleanCode(id),owner);if(!e)reject('Event not found.',404);return e}
+const stats=(db,id)=>db.get('SELECT COUNT(*) AS issued,COALESCE(SUM(CASE WHEN claimed_by IS NOT NULL THEN 1 ELSE 0 END),0) AS claimed,COALESCE(SUM(CASE WHEN used_at IS NOT NULL THEN 1 ELSE 0 END),0) AS used,COALESCE(SUM(void),0) AS voided FROM meal_coupons WHERE event=?',id);
+const eventView=async(db,e)=>({id:e.id,title:e.title,venue:e.venue,meal:e.meal,day:e.day,liveOnly:!!e.live_only,staffKey:e.staff_key,stats:await stats(db,e.id)});
+
+export async function myEvents(db,user){
+ const owned=await db.all('SELECT * FROM meal_events WHERE owner=? ORDER BY day DESC,created DESC LIMIT 100',user);
+ const staffed=await db.all('SELECT e.id,e.title,e.venue,e.meal,e.day FROM meal_events e JOIN meal_staff s ON s.event=e.id WHERE s.user_id=? AND e.owner<>? ORDER BY e.day DESC LIMIT 100',user,user);
+ return {owned:await Promise.all(owned.map(e=>eventView(db,e))),staffed};
+}
+export async function eventDetail(db,owner,id){
+ const e=await ownEvent(db,owner,id),rows=await db.all('SELECT * FROM meal_coupons WHERE event=? ORDER BY created,name LIMIT 5000',e.id),today=day();
+ return {...await eventView(db,e),coupons:rows.map(c=>({code:c.code,name:c.name,claimed:!!c.claimed_by,usedAt:c.used_at||null,status:status({...c,day:e.day},today)}))};
+}
+export async function issue(db,owner,id,names){
+ const e=await ownEvent(db,owner,id);
+ if(!Array.isArray(names)||!names.length||names.length>500)reject('Add 1 to 500 names at a time.');
+ const list=names.map(n=>text(typeof n==='string'?n.replace(/\s+/g,' '):n,'name',60));
+ if((await db.get('SELECT COUNT(*) AS n FROM meal_coupons WHERE event=?',e.id)).n+list.length>5000)reject('An event can have at most 5,000 coupons.');
+ const out=[];await db.tx(async t=>{for(const name of list){const code=random(10);await t.run('INSERT INTO meal_coupons(code,event,name,created) VALUES(?,?,?,?)',code,e.id,name,Date.now());out.push({code,name})}});
+ return out;
+}
+export async function manage(db,owner,id,code,action){
+ const e=await ownEvent(db,owner,id),c=await db.get('SELECT * FROM meal_coupons WHERE code=? AND event=?',cleanCode(code),e.id);if(!c)reject('Coupon not found.',404);
+ if(action==='void')await db.run('UPDATE meal_coupons SET void=1 WHERE code=?',c.code);
+ else if(action==='restore')await db.run('UPDATE meal_coupons SET void=0 WHERE code=?',c.code);
+ else if(action==='unclaim'){if(c.used_at)reject('This coupon was already used.',409);await db.run('UPDATE meal_coupons SET claimed_by=NULL,claimed_at=NULL WHERE code=?',c.code)}
+ else reject('Unknown action.',404);
+ return {ok:true};
+}
+
+const joined='SELECT c.*,e.title,e.venue,e.meal,e.day,e.live_only,e.owner FROM meal_coupons c JOIN meal_events e ON e.id=c.event';
+export async function claim(db,user,code,now=Date.now()){
+ const c=await db.get(joined+' WHERE c.code=?',cleanCode(code));if(!c||c.void)reject('Coupon not found.',404);
+ if(c.used_at)reject('This coupon has already been used.',409);
+ const done=await db.run('UPDATE meal_coupons SET claimed_by=?,claimed_at=? WHERE code=? AND (claimed_by IS NULL OR claimed_by=?)',user,Date.now(),c.code,user);
+ if(!done.changes)reject('This coupon was already claimed by someone else. Ask the organizer to reset it.',409);
+ return view({...c,claimed_by:user},day(now));
+}
+export async function mine(db,user,now=Date.now()){const today=day(now);return (await db.all(joined+' WHERE c.claimed_by=? ORDER BY e.day DESC,c.created DESC LIMIT 100',user)).map(c=>view(c,today))}
+export async function tokenFor(db,user,code,now=Date.now()){
+ const c=await db.get(joined+' WHERE c.code=? AND c.claimed_by=?',cleanCode(code),user);if(!c)reject('Coupon not found.',404);
+ if(c.void||c.used_at||c.day<day(now))reject('This coupon can no longer be used.',409);
+ return {token:couponToken(c.code,now),refresh:20};
+}
+export async function joinStaff(db,user,staffKey){
+ const e=await db.get('SELECT id,title,owner FROM meal_events WHERE staff_key=?',cleanCode(staffKey));if(!e)reject('Staff link is not valid.',404);
+ if(e.owner!==user)await db.run('INSERT INTO meal_staff(event,user_id) VALUES(?,?) ON CONFLICT DO NOTHING',e.id,user);
+ return {id:e.id,title:e.title};
+}
+export async function redeem(db,user,b,now=Date.now()){
+ const live=typeof b.token==='string'&&b.token.trim();let code=live?verifyToken(b.token.trim(),now):cleanCode(b.code);
+ if(live&&!code)reject('This QR code has expired. Ask the guest to reopen their coupon.',410);
+ const c=code&&await db.get(joined+' WHERE c.code=?',code);if(!c)reject('Coupon not found.',404);
+ if(c.owner!==user&&!await db.get('SELECT 1 AS n FROM meal_staff WHERE event=? AND user_id=?',c.event,user))reject('Coupon not found.',404);
+ if(c.live_only&&!live)reject('Scan the live QR code on the guest\'s phone. Typed codes are not accepted for this event.');
+ if(c.void)reject('This coupon was cancelled.',409);
+ if(c.day!==day(now))reject('This coupon is for '+c.day+', not today.',409);
+ if(c.used_at)reject('Already used today at '+clock(c.used_at)+' ('+c.name+').',409);
+ const done=await db.run('UPDATE meal_coupons SET used_at=?,used_by=? WHERE code=? AND used_at IS NULL AND void=0',now,user,c.code);
+ if(!done.changes)reject('Already used.',409);
+ return {ok:true,name:c.name,title:c.title,meal:c.meal,at:clock(now),customer:c.claimed_by};
+}
+
+// Routes under /api/coupons/<action>, called with the authenticated user. Returns undefined for unknown actions.
+export async function couponApi(db,user,action,method,body,query){
+ const post=method==='POST',id=query.get('id')||body?.id;
+ switch(action){
+ case 'events':return post?createEvent(db,user,body):myEvents(db,user);
+ case 'event':return eventDetail(db,user,id);
+ case 'issue':if(post)return issue(db,user,body.id,body.names);break;
+ case 'manage':if(post)return manage(db,user,body.id,body.code,body.action);break;
+ case 'claim':if(post)return claim(db,user,body.code);break;
+ case 'mine':return mine(db,user);
+ case 'token':return tokenFor(db,user,query.get('code'));
+ case 'staff':if(post)return joinStaff(db,user,body.key);break;
+ case 'redeem':if(post)return redeem(db,user,body);break;
+ }
+ reject('Not found.',404);
+}
