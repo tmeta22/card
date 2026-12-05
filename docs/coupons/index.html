@@ -19,8 +19,9 @@ input,select,textarea{width:100%;height:46px;border-radius:16px;border:1.5px sol
 .row{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row .who{min-width:0}.row .who b{display:block;overflow:hidden;text-overflow:ellipsis}.row small{color:var(--mute);font-family:ui-monospace,Menlo,monospace}.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .empty{text-align:center;color:var(--mute);padding:26px 10px}.err{color:var(--red);min-height:20px;font-size:14px;margin-bottom:6px}.pick{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px}.pick button{white-space:nowrap}
 #cam{position:fixed;inset:0;background:#000;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px}#cam.on{display:flex}#cam video{width:100%;max-height:70vh;object-fit:cover}
+#camres{min-height:56px;padding:14px 20px;border-radius:20px;font-weight:700;font-size:18px;text-align:center;max-width:90%;color:#fff}#camres.ok{background:var(--mint);color:var(--ink)}#camres.bad{background:var(--redbg);color:var(--red)}.seg{display:flex;gap:6px;margin-bottom:12px}.seg button{flex:1}.seg .sm.on{background:var(--ink);color:#fff;border-color:var(--ink)}details.card>summary{font-weight:700;font-size:17px;cursor:pointer}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:20px;padding:10px 18px;opacity:0;pointer-events:none;transition:.2s;z-index:10}#toast.on{opacity:1}
-</style></head><body><main id="app"></main><div id="cam"><video playsinline muted></video><button class="btn line" id="camx"></button></div><div id="toast" role="status"></div>
+</style></head><body><main id="app"></main><div id="cam"><video playsinline muted></video><div id="camres"></div><button class="btn line" id="camx"></button></div><div id="toast" role="status"></div>
 <script type="module">
 import {qrSvg} from '../wallet/qr.js';
 const T={
@@ -32,14 +33,18 @@ const T={
   mine:'Your events',issued:'Issued',claimed:'Claimed',usedN:'Used',staffLink:'Staff link',staffHelp:'Anyone who opens this link can check coupons for this event.',copy:'Copy',send:'Send',
   names:'Guest names',namesHelp:'One name per line, up to 500 at a time. Each guest gets their own coupon link.',issue:'Create coupons',export:'Download CSV',copyAll:'Copy all links',
   voidIt:'Cancel',restore:'Restore',reset:'Reset',confirmVoid:'Cancel this coupon?',confirmReset:'Let this coupon be claimed again by another phone?',copied:'Copied',claimedOk:'Coupon added to your wallet',staffOk:'You can now check coupons for',unclaimed:'Not claimed yet',shareText:'Your meal coupon',
+  modeNames:'With names',modeCount:'No names',howMany:'How many coupons?',countHelp:'Nameless coupons are numbered Guest 001, 002 and so on. Each one still works for one person only.',
+  ocr:'Photo of a list in English letters',ocrKhm:'Photo of a list in Khmer (less accurate)',ocrLoading:'Loading the Khmer and English reader…',ocrReading:'Reading photo…',ocrDone:'Check every line before you create the coupons. Reading Khmer from photos is not always accurate, and the photo never leaves your phone.',ocrFail:'Could not read any names. Try a clearer photo taken straight on, in good light.',
+  pause:'Pause event',resume:'Resume event',paused:'Paused. Nobody can redeem until you resume.',resetStaff:'Reset staff access',confirmResetStaff:'Remove all staff and make a new staff link? The old link will stop working.',undo:'Undo use',confirmUndo:'Mark this coupon as not used?',activity:'Activity',auto:'Scan the next guest automatically',
+  newEvent2:'New event',tapScan:'Tap to scan the next guest',
   onlyOwner:'Only events you created appear here.'},
- km:{title:'គូប៉ុងអាហារ',my:'គូប៉ុងរបស់ខ្ញុំ',scan:'ស្កេន',org:'រៀបចំ',Breakfast:'អាហារពេលព្រឹក',Lunch:'អាហារថ្ងៃត្រង់',Dinner:'អាហារពេលល្ងាច',valid:'អាចប្រើបាន',used:'បានប្រើរួច',expired:'ហួសកាលកំណត់',void:'បានលុបចោល',
+ km:{modeNames:'មានឈ្មោះ',modeCount:'គ្មានឈ្មោះ',title:'គូប៉ុងអាហារ',my:'គូប៉ុងរបស់ខ្ញុំ',scan:'ស្កេន',org:'រៀបចំ',Breakfast:'អាហារពេលព្រឹក',Lunch:'អាហារថ្ងៃត្រង់',Dinner:'អាហារពេលល្ងាច',valid:'អាចប្រើបាន',used:'បានប្រើរួច',expired:'ហួសកាលកំណត់',void:'បានលុបចោល',
   noCoupons:'មិនទាន់មានគូប៉ុងទេ។ សូមបើកតំណដែលអ្នករៀបចំបានផ្ញើឱ្យ។',showQr:'បង្ហាញកូដ QR នេះដល់បុគ្គលិក។ វាប្តូរគ្រប់ ៣០ វិនាទី ដូច្នេះការថតអេក្រង់មិនអាចប្រើបានទេ។',scanQr:'ស្កេនកូដ QR របស់ភ្ញៀវ',redeem:'ប្រើគូប៉ុង',redeemed:'គូប៉ុងត្រឹមត្រូវ',newEvent:'ព្រឹត្តិការណ៍ថ្មី',eDate:'កាលបរិច្ឆេទ',create:'បង្កើត',issue:'បង្កើតគូប៉ុង',copied:'បានចម្លង',close:'បិទ'}};
 const params=new URLSearchParams(location.search),tg=window.Telegram?.WebApp,inTg=!!tg?.initData;
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 const session=inTg?null:store.get('cardyeung-session');let lang=store.get('cardyeung-lang')||(tg?.initDataUnsafe?.user?.language_code==='km'?'km':'en');
 const t=k=>(T[lang]&&T[lang][k])||T.en[k]||k,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),$=document.getElementById('app');
-const S={tab:'my',events:{owned:[],staffed:[]},mine:[],sel:null,detail:null,bot:null,result:null,err:''};
+const S={tab:'my',events:{owned:[],staffed:[]},mine:[],sel:null,detail:null,bot:null,result:null,err:'',mode:'names',auto:store.get('cardyeung-auto')!=='0'};
 const emoji={Breakfast:'🍳',Lunch:'🍱',Dinner:'🍽'};
 const fmtDay=d=>new Date(d+'T00:00:00Z').toLocaleDateString(lang==='km'?'km-KH':'en-GB',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'});
 const todayKh=()=>new Date(Date.now()+7*36e5).toISOString().slice(0,10);
@@ -58,27 +63,47 @@ const stations=()=>[...S.events.owned.map(e=>({id:e.id,title:e.title,meal:e.meal
 function viewScan(){const ev=stations();
  frame(!ev.length?'<div class="card empty">'+esc(t('noEvents'))+'</div>':'<p class="sub">'+ev.map(e=>esc(e.title)+' · '+esc(t(e.meal))+' · '+esc(e.day.slice(5))).join(' | ')+'</p>'+
   (S.result?'<div class="result '+(S.result.ok?'ok':'bad')+'">'+(S.result.ok?'✅ '+esc(t('redeemed'))+'<b>'+esc(S.result.name)+'</b>'+esc(S.result.title)+' · '+esc(t(S.result.meal))+' · '+esc(S.result.at):'⛔<b>'+esc(S.result.error)+'</b>')+'</div>':'')+
-  '<button class="btn wide" data-a="scan">📷 '+esc(t('scanQr'))+'</button><div class="card" style="margin-top:14px"><p class="sub">'+esc(t('orType'))+'</p><form data-f="manual"><input name="code" placeholder="ABCDE12345" autocapitalize="characters" autocomplete="off" required><button class="btn wide">'+esc(t('redeem'))+'</button></form></div>')}
-async function submit(body){if(submit.busy)return;submit.busy=true;try{S.result={ok:true,...await api('redeem',body)};navigator.vibrate?.(80)}catch(e){S.result={ok:false,error:e.message};navigator.vibrate?.([60,60,60])}submit.busy=false;if(S.tab==='scan')viewScan()}
+  '<button class="btn wide" data-a="scan">📷 '+esc(t(S.result?'tapScan':'scanQr'))+'</button><label class="check" style="margin-top:12px"><input type="checkbox" data-a="auto"'+(S.auto?' checked':'')+'><span>'+esc(t('auto'))+'</span></label><div class="card"><p class="sub">'+esc(t('orType'))+'</p><form data-f="manual"><input name="code" placeholder="ABCDE12345" autocapitalize="characters" autocomplete="off" required><button class="btn wide">'+esc(t('redeem'))+'</button></form></div>')}
+let ac;const beep=ok=>{try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=ok?880:220;g.gain.value=.15;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(ok?.12:.35))}catch{}};
+async function submit(body,via){if(submit.busy)return;submit.busy=true;let ok=false;try{S.result={ok:true,...await api('redeem',body)};ok=true}catch(e){S.result={ok:false,error:e.message}}
+ submit.busy=false;beep(ok);navigator.vibrate?.(ok?80:[60,60,60]);if(S.tab==='scan')viewScan();
+ if(via==='popup'&&S.auto&&S.tab==='scan')setTimeout(startScan,1600)}
 function startScan(){const hint=t('scanHint');
- if(tg?.showScanQrPopup&&tg.isVersionAtLeast?.('6.4')){tg.showScanQrPopup({text:hint},d=>{submit({token:String(d).trim()});return true});return}
+ if(tg?.showScanQrPopup&&tg.isVersionAtLeast?.('6.4')){tg.showScanQrPopup({text:hint},d=>{submit({token:String(d).trim()},'popup');return true});return}
  if(!('BarcodeDetector' in window)||!navigator.mediaDevices?.getUserMedia){S.result={ok:false,error:t('noCamera')};return viewScan()}
- const cam=document.getElementById('cam'),video=cam.querySelector('video'),x=document.getElementById('camx');x.textContent=t('close');cam.classList.add('on');let stream,live=true;
- const stop=()=>{live=false;stream?.getTracks().forEach(k=>k.stop());cam.classList.remove('on')};x.onclick=stop;
+ const cam=document.getElementById('cam'),video=cam.querySelector('video'),x=document.getElementById('camx'),res=document.getElementById('camres');x.textContent=t('close');cam.classList.add('on');let stream,live=true,last='',lastAt=0;
+ const stop=()=>{live=false;stream?.getTracks().forEach(k=>k.stop());cam.classList.remove('on');res.textContent='';res.className='';if(S.tab==='scan')viewScan()};x.onclick=stop;
  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(async s=>{stream=s;video.srcObject=s;await video.play();const det=new BarcodeDetector({formats:['qr_code']});
-  while(live){try{const found=await det.detect(video);if(found[0]){stop();submit({token:found[0].rawValue.trim()});return}}catch{}await new Promise(r=>setTimeout(r,250))}}).catch(()=>{stop();S.result={ok:false,error:t('noCamera')};viewScan()})}
+  while(live){try{const v=(await det.detect(video))[0]?.rawValue?.trim();if(v&&(v!==last||Date.now()-lastAt>4000)){last=v;lastAt=Date.now();await submit({token:v});res.className=S.result.ok?'ok':'bad';res.textContent=S.result.ok?'✅ '+S.result.name+' · '+t(S.result.meal):'⛔ '+S.result.error;setTimeout(()=>{res.textContent='';res.className=''},2000)}}catch{}await new Promise(r=>setTimeout(r,250))}}).catch(()=>{stop();S.result={ok:false,error:t('noCamera')};viewScan()})}
 
-function viewOrg(){const d=S.detail;
- frame('<div class="card"><h2>'+esc(t('newEvent'))+'</h2><form data-f="event"><input name="title" placeholder="'+esc(t('eTitle'))+'" maxlength="80" required><input name="venue" placeholder="'+esc(t('eVenue'))+'" maxlength="80"><select name="meal"><option value="Breakfast">'+esc(t('Breakfast'))+'</option><option value="Lunch" selected>'+esc(t('Lunch'))+'</option><option value="Dinner">'+esc(t('Dinner'))+'</option></select><input type="date" name="day" value="'+todayKh()+'" required><label class="check"><input type="checkbox" name="liveOnly" checked><span>'+esc(t('liveOnly'))+'</span></label><div class="err">'+esc(S.err)+'</div><button class="btn wide">'+esc(t('create'))+'</button></form></div>'+
- (S.events.owned.length?'<div class="pick">'+S.events.owned.map(e=>'<button class="sm" style="'+(e.id===S.sel?'background:var(--ink);color:#fff':'')+'" data-a="open" data-v="'+esc(e.id)+'">'+esc(e.title)+' · '+esc(e.day.slice(5))+'</button>').join('')+'</div>':'')+(d?detailHtml(d):''))}
-function detailHtml(d){const s=d.stats,sl=staffLink(d.staffKey);
- return '<div class="card"><h2>'+esc(emoji[d.meal]+' '+d.title)+'</h2><p class="sub">'+esc(t(d.meal))+' · '+esc(fmtDay(d.day))+(d.venue?' · '+esc(d.venue):'')+'</p><div class="stats"><div><b>'+s.issued+'</b><span>'+esc(t('issued'))+'</span></div><div><b>'+s.claimed+'</b><span>'+esc(t('claimed'))+'</span></div><div><b>'+s.used+'</b><span>'+esc(t('usedN'))+'</span></div></div>'+
- '<p class="sub"><b>'+esc(t('staffLink'))+'</b> — '+esc(t('staffHelp'))+'</p><div class="acts" style="justify-content:flex-start"><button class="sm" data-a="copy" data-v="'+esc(sl)+'">'+esc(t('copy'))+'</button><button class="sm" data-a="share" data-v="'+esc(sl)+'" data-t="'+esc(d.title)+'">'+esc(t('send'))+'</button></div></div>'+
- '<div class="card"><h2>'+esc(t('names'))+'</h2><p class="sub">'+esc(t('namesHelp'))+'</p><form data-f="issue"><textarea name="names" required></textarea><div class="err">'+esc(S.err)+'</div><button class="btn wide">'+esc(t('issue'))+'</button></form></div>'+
+function viewOrg(){const d=S.detail,none=!S.events.owned.length;
+ frame((S.events.owned.length?'<div class="pick">'+S.events.owned.map(e=>'<button class="sm" style="'+(e.id===S.sel?'background:var(--ink);color:#fff':'')+'" data-a="open" data-v="'+esc(e.id)+'">'+esc(e.title)+' · '+esc(e.day.slice(5))+'</button>').join('')+'</div>':'')+(d?detailHtml(d):'')+
+ '<details class="card"'+(none?' open':'')+'><summary>'+esc(t('newEvent'))+'</summary><form data-f="event" style="margin-top:12px"><input name="title" placeholder="'+esc(t('eTitle'))+'" maxlength="80" required><input name="venue" placeholder="'+esc(t('eVenue'))+'" maxlength="80"><select name="meal"><option value="Breakfast">'+esc(t('Breakfast'))+'</option><option value="Lunch" selected>'+esc(t('Lunch'))+'</option><option value="Dinner">'+esc(t('Dinner'))+'</option></select><input type="date" name="day" value="'+todayKh()+'" required><label class="check"><input type="checkbox" name="liveOnly" checked><span>'+esc(t('liveOnly'))+'</span></label>'+(d?'':'<div class="err">'+esc(S.err)+'</div>')+'<button class="btn wide">'+esc(t('create'))+'</button></form></details>')}
+function issueCard(){const names=S.mode==='names';
+ return '<div class="card"><h2>'+esc(t('issue'))+'</h2><div class="seg"><button class="sm'+(names?' on':'')+'" data-a="mode" data-v="names">'+esc(t('modeNames'))+'</button><button class="sm'+(names?'':' on')+'" data-a="mode" data-v="count">'+esc(t('modeCount'))+'</button></div><form data-f="issue">'+
+  (names?'<p class="sub">'+esc(t('namesHelp'))+'</p><textarea name="names" required></textarea><input type="file" id="ocrfile" accept="image/*" hidden><div class="acts" style="justify-content:flex-start"><button type="button" class="sm" data-a="ocr" data-v="eng">📷 '+esc(t('ocr'))+'</button><button type="button" class="sm" data-a="ocr" data-v="khm">📷 '+esc(t('ocrKhm'))+'</button></div><p class="sub" id="ocrstatus" style="margin-top:8px"></p>'
+   :'<p class="sub">'+esc(t('countHelp'))+'</p><input type="number" name="count" min="1" max="500" inputmode="numeric" placeholder="'+esc(t('howMany'))+'" required><div class="acts" style="justify-content:flex-start;margin-bottom:10px">'+[20,50,100,200].map(n=>'<button type="button" class="sm" data-a="qty" data-v="'+n+'">'+n+'</button>').join('')+'</div>')+
+  '<div class="err">'+esc(S.err)+'</div><button class="btn wide">'+esc(t('issue'))+'</button></form></div>'}
+function detailHtml(d){const s=d.stats,sl=staffLink(d.staffKey),hm=at=>new Date(at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+ return '<div class="card"><h2>'+esc(emoji[d.meal]+' '+d.title)+'</h2><p class="sub">'+esc(t(d.meal))+' · '+esc(fmtDay(d.day))+(d.venue?' · '+esc(d.venue):'')+'</p>'+(d.paused?'<div class="result bad" style="padding:10px;margin-bottom:10px">'+esc(t('paused'))+'</div>':'')+'<div class="stats"><div><b>'+s.issued+'</b><span>'+esc(t('issued'))+'</span></div><div><b>'+s.claimed+'</b><span>'+esc(t('claimed'))+'</span></div><div><b>'+s.used+'</b><span>'+esc(t('usedN'))+'</span></div></div>'+
+ '<p class="sub"><b>'+esc(t('staffLink'))+'</b> — '+esc(t('staffHelp'))+'</p><div class="acts" style="justify-content:flex-start"><button class="sm" data-a="copy" data-v="'+esc(sl)+'">'+esc(t('copy'))+'</button><button class="sm" data-a="share" data-v="'+esc(sl)+'" data-t="'+esc(d.title)+'">'+esc(t('send'))+'</button><button class="sm red" data-a="resetstaff" data-ask="'+esc(t('confirmResetStaff'))+'">'+esc(t('resetStaff'))+'</button><button class="sm'+(d.paused?'':' red')+'" data-a="pause" data-v="'+(d.paused?'0':'1')+'">'+esc(t(d.paused?'resume':'pause'))+'</button></div></div>'+issueCard()+
  (d.coupons.length?'<div class="card"><div class="acts" style="justify-content:flex-start;margin-bottom:6px"><button class="sm" data-a="csv">'+esc(t('export'))+'</button><button class="sm" data-a="copyall">'+esc(t('copyAll'))+'</button></div>'+d.coupons.map(c=>'<div class="row"><div class="who"><b>'+esc(c.name)+'</b><small>'+esc(c.code)+'</small> '+(c.status==='valid'&&!c.claimed?'<span class="chip claimed">'+esc(t('unclaimed'))+'</span>':chip(c.status))+'</div><div class="acts">'+
   (c.status==='valid'&&!c.claimed?'<button class="sm" data-a="share" data-v="'+esc(link(c.code))+'" data-t="'+esc(t('shareText')+' · '+c.name)+'">'+esc(t('send'))+'</button>':'')+
-  (c.status==='void'?'<button class="sm" data-a="manage" data-v="restore" data-c="'+esc(c.code)+'">'+esc(t('restore'))+'</button>':c.status==='used'?'':'<button class="sm red" data-a="manage" data-v="void" data-c="'+esc(c.code)+'" data-ask="'+esc(t('confirmVoid'))+'">'+esc(t('voidIt'))+'</button>')+
-  (c.claimed&&c.status!=='used'?'<button class="sm" data-a="manage" data-v="unclaim" data-c="'+esc(c.code)+'" data-ask="'+esc(t('confirmReset'))+'">'+esc(t('reset'))+'</button>':'')+'</div></div>').join('')+'</div>':'')}
+  (c.status==='void'?'<button class="sm" data-a="manage" data-v="restore" data-c="'+esc(c.code)+'">'+esc(t('restore'))+'</button>':c.status==='used'?'<button class="sm red" data-a="manage" data-v="undo" data-c="'+esc(c.code)+'" data-ask="'+esc(t('confirmUndo'))+'">'+esc(t('undo'))+'</button>':'<button class="sm red" data-a="manage" data-v="void" data-c="'+esc(c.code)+'" data-ask="'+esc(t('confirmVoid'))+'">'+esc(t('voidIt'))+'</button>')+
+  (c.claimed&&c.status!=='used'?'<button class="sm" data-a="manage" data-v="unclaim" data-c="'+esc(c.code)+'" data-ask="'+esc(t('confirmReset'))+'">'+esc(t('reset'))+'</button>':'')+'</div></div>').join('')+'</div>':'')+
+ (d.log.length?'<div class="card"><h2>'+esc(t('activity'))+'</h2>'+d.log.map(l=>'<div class="row"><div class="who"><b>'+esc(l.action)+'</b><small>'+esc([l.code,l.detail].filter(Boolean).join(' · '))+'</small></div><small>'+esc(hm(l.at))+'</small></div>').join('')+'</div>':'')}
+let ocrScript;const loadScript=src=>ocrScript||(ocrScript=new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>{ocrScript=null;no(Error('load'))};document.head.append(e)}));
+// Reads names from a photo of a printed list, entirely on this device (open-source Tesseract with its Khmer or English model).
+// The result only fills the text box; the organizer must check it before any coupon is created.
+let ocrLang='eng';
+async function readNames(file,lang){const st=document.getElementById('ocrstatus'),say=m=>{if(st)st.textContent=m};
+ try{say(t('ocrLoading'));await loadScript('/vendor/ocr/tesseract.min.js');
+  const bmp=await createImageBitmap(file),w=Math.min(2000,Math.max(1350,bmp.width)),c=document.createElement('canvas');c.width=w;c.height=Math.round(bmp.height*w/bmp.width);const x=c.getContext('2d');x.filter='grayscale(1) blur(0.5px)';x.drawImage(bmp,0,0,c.width,c.height);
+  const worker=await Tesseract.createWorker(lang,1,{workerPath:'/vendor/ocr/worker.min.js',corePath:'/vendor/ocr',langPath:'/vendor/ocr',gzip:true,workerBlobURL:false,logger:m=>{if(m.status==='recognizing text')say(t('ocrReading')+' '+Math.round(m.progress*100)+'%')}});
+  const {data}=await worker.recognize(c);await worker.terminate();
+  const lines=[...new Set(data.text.split('\n').map(l=>l.replace(/^[\s\d.)\-–•*]+/,'').replace(/\s+/g,' ').trim()).filter(l=>l.length>1))].slice(0,500),ta=document.querySelector('textarea[name=names]');
+  if(ta&&lines.length)ta.value=(ta.value.trim()?ta.value.trim()+'\n':'')+lines.join('\n');say(lines.length?t('ocrDone'):t('ocrFail'))}
+ catch(e){say(t('ocrFail'))}}
 const render=()=>S.tab==='my'?viewMy():S.tab==='scan'?viewScan():viewOrg();
 async function open(id){S.sel=id;S.detail=await api('event?id='+id);render()}
 async function load(){try{[S.events,S.mine]=await Promise.all([api('events'),api('mine')]);if(S.sel)S.detail=await api('event?id='+S.sel).catch(()=>null);render()}catch(e){fail(e)}}
@@ -88,16 +113,23 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  try{if(a==='lang'){lang=lang==='km'?'en':'km';store.set('cardyeung-lang',lang);document.documentElement.lang=lang;render()}
  else if(a==='tab'){S.tab=v;S.err='';if(v!=='my')clearInterval(qrTimer);render()}
  else if(a==='scan')startScan();
- else if(a==='open')await open(v);
+ else if(a==='auto'){S.auto=b.checked;store.set('cardyeung-auto',S.auto?'1':'0')}
+ else if(a==='mode'){S.mode=v;S.err='';render()}
+ else if(a==='qty')document.querySelector('input[name=count]').value=v;
+ else if(a==='ocr'){ocrLang=v;document.getElementById('ocrfile').click()}
+ else if(a==='open'){S.err='';await open(v)}
  else if(a==='copy')copy(v);else if(a==='share')share(v,b.dataset.t||t('shareText'));
  else if(a==='copyall')copy(rows().map(r=>r[0]+'\t'+r[2]).join('\n'));
  else if(a==='csv'){const q=s=>'"'+String(s).replace(/"/g,'""')+'"',blob=new Blob(['﻿'+[['name','code','link'],...rows()].map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}),el=document.createElement('a');el.href=URL.createObjectURL(blob);el.download='coupons-'+S.detail.day+'.csv';el.click()}
- else if(a==='manage'){if(b.dataset.ask&&!confirm(b.dataset.ask))return;await api('manage',{id:S.sel,code:b.dataset.c,action:v});await open(S.sel);S.events=await api('events')}}
+ else if(a==='manage'){if(b.dataset.ask&&!confirm(b.dataset.ask))return;await api('manage',{id:S.sel,code:b.dataset.c,action:v});await open(S.sel);S.events=await api('events')}
+ else if(a==='pause'){await api('pause',{id:S.sel,paused:v==='1'});S.events=await api('events');await open(S.sel)}
+ else if(a==='resetstaff'){if(!confirm(b.dataset.ask))return;await api('resetStaff',{id:S.sel});S.events=await api('events');await open(S.sel)}}
  catch(err){toast(err.message)}});
+document.addEventListener('change',e=>{if(e.target.id==='ocrfile'&&e.target.files[0]){readNames(e.target.files[0],ocrLang);e.target.value=''}});
 document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target.dataset.f;if(!f)return;const fd=new FormData(e.target);S.err='';
  try{if(f==='manual'){await submit({code:String(fd.get('code')).trim()})}
- else if(f==='event'){const r=await api('events',{title:fd.get('title'),venue:fd.get('venue'),meal:fd.get('meal'),day:fd.get('day'),liveOnly:fd.has('liveOnly')});S.events=await api('events');await open(r.id)}
- else if(f==='issue'){const names=String(fd.get('names')).split('\n').map(s=>s.trim()).filter(Boolean);await api('issue',{id:S.sel,names});S.events=await api('events');await open(S.sel)}}
+ else if(f==='event'){const r=await api('events',{title:fd.get('title'),venue:fd.get('venue'),meal:fd.get('meal'),day:fd.get('day'),liveOnly:fd.has('liveOnly')});S.events=await api('events');S.mode='names';await open(r.id)}
+ else if(f==='issue'){const body=S.mode==='count'?{id:S.sel,count:Number(fd.get('count'))}:{id:S.sel,names:String(fd.get('names')).split('\n').map(s=>s.trim()).filter(Boolean)};await api('issue',body);S.events=await api('events');await open(S.sel)}}
  catch(err){S.err=err.message;render()}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.tab==='my')refreshQr()});
 (async()=>{tg?.ready?.();tg?.expand?.();document.documentElement.lang=lang;

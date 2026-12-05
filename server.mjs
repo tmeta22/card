@@ -8,6 +8,8 @@ import {fileURLToPath} from 'node:url';
 import {resolve,extname,sep} from 'node:path';
 
 const root=fileURLToPath(new URL('./docs/',import.meta.url));
+const vendor={'tesseract.min.js':'tesseract.js/dist/tesseract.min.js','worker.min.js':'tesseract.js/dist/worker.min.js','khm.traineddata.gz':'@tesseract.js-data/khm/4.0.0_best_int/khm.traineddata.gz','eng.traineddata.gz':'@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'};
+const vendorFile=name=>vendor[name]||(/^tesseract-core(-relaxedsimd|-simd)?(-lstm)?\.wasm\.js$/.test(name)?'tesseract.js-core/'+name:null);
 const categories=['Coffee','Fitness','Entertainment','Other'];
 function reject(message,status=400){throw Object.assign(new Error(message),{status})}
 function token(){return randomBytes(7).toString('hex').toUpperCase()}
@@ -143,6 +145,11 @@ function subscribe(user,req,res){
  const beat=setInterval(()=>res.write(': ping\n\n'),25000);
  req.on('close',()=>{clearInterval(beat);set.delete(res);if(!set.size)streams.delete(user)});
 }
+// Tells the coupon holder when their coupon is used, so a stolen or shared coupon is noticed straight away.
+async function tellHolder(db,customer,out){
+ const pref=await db.get('SELECT lang FROM languages WHERE customer=?',customer),km=pref?.lang!=='en';
+ await telegram('sendMessage',{chat_id:customer,text:km?'✅ គូប៉ុង '+out.title+' របស់អ្នកត្រូវបានប្រើនៅម៉ោង '+out.at+'។ បើមិនមែនជាអ្នកទេ សូមប្រាប់អ្នករៀបចំភ្លាម។':'✅ Your '+out.meal.toLowerCase()+' coupon for '+out.title+' was used at '+out.at+'. If this was not you, tell the organizer straight away.'});
+}
 async function announce(db,out){
  if(!out)return;
  const targets=out.kind==='join'?[[out.customer,false],[out.owner,true]]:out.kind==='stamp'||out.kind==='redeem'?[[out.customer,true],[out.owner,false]]:[[out.customer,false]];
@@ -182,6 +189,7 @@ export function app(db){return createServer(async(req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
  const json=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
  try{
+ if(path.startsWith('/vendor/ocr/')){const rel=vendorFile(path.slice(12));if(!rel)reject('Not found.',404);let data;for(const base of ['','tesseract.js/node_modules/']){try{data=await readFile(fileURLToPath(new URL('./node_modules/'+base+rel,import.meta.url)));break}catch(e){if(e.code!=='ENOENT')throw e}}if(!data)reject('Not found.',404);res.writeHead(200,{'Content-Type':rel.endsWith('.gz')?'application/gzip':'text/javascript; charset=utf-8','Cache-Control':'public, max-age=31536000, immutable','X-Content-Type-Options':'nosniff'});return res.end(data)}
  if(path==='/healthz'){await db.get('SELECT 1 AS ok');return json({ok:true})}
  if(path==='/telegram'&&req.method==='POST'){
  if(!process.env.WEBHOOK_SECRET||req.headers['x-telegram-bot-api-secret-token']!==process.env.WEBHOOK_SECRET)reject('Unauthorized.',403);
@@ -216,7 +224,9 @@ export function app(db){return createServer(async(req,res)=>{
  if(path.startsWith('/api/')){
  const query=new URL(req.url,'http://localhost').searchParams;const user=authenticate(req);await touch(db,user);if(await isBanned(db,user))reject('This account has been suspended.',403);
  if(path==='/api/live'&&req.method==='GET')return subscribe(user,req,res);
- if(path.startsWith('/api/coupons/'))return json(await couponApi(db,user,path.slice(13),req.method,req.method==='POST'?await body(req):{},query));
+ if(path.startsWith('/api/coupons/')){const action=path.slice(13),out=await couponApi(db,user,action,req.method,req.method==='POST'?await body(req):{},query);
+  if(action==='redeem'){const {customer,...safe}=out;if(customer&&process.env.BOT_TOKEN)tellHolder(db,customer,out).catch(()=>{});return json(safe)}
+  return json(out)}
  if(path==='/api/wallet'&&req.method==='GET')return json({...await wallet(db,user),account:await account(db,user),bot:/^\w{4,64}$/.test(process.env.BOT_USERNAME||'')?process.env.BOT_USERNAME:null});
  if(path==='/api/preview'&&req.method==='GET')return json(await preview(db,query.get('code')));
  if(path==='/api/lookup'&&req.method==='GET')return json(await lookup(db,user,query.get('shop'),query.get('member')));if(req.method!=='POST')reject('Method not allowed.',405);
